@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="tl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quiapo Serve Monitor (Cloud)</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #130f0d;
+      --panel: #1e1815;
+      --panel2: #29201b;
+      --text: #f7f0ea;
+      --muted: #b8a89a;
+      --red: #b91c1c;
+      --gold: #d97706;
+      --border: #3d3028;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    .hidden { display: none !important; }
+    .wrap { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 22px; }
+    .login-card { width: 100%; max-width: 390px; }
+    label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+    input, select, textarea, button {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel2);
+      color: var(--text);
+      font-size: 14px;
+    }
+    button { cursor: pointer; border: none; background: var(--red); font-weight: 600; }
+    button:hover { filter: brightness(1.08); }
+    button.sec { background: var(--panel2); border: 1px solid var(--border); }
+    .err { color: #fca5a5; font-size: 13px; margin-top: 8px; min-height: 18px; }
+    .muted { color: var(--muted); font-size: 13px; }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      background: rgba(19, 15, 13, 0.92);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .h-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .h-actions button, .h-actions select { width: auto; padding: 8px 12px; font-size: 13px; }
+    .main { max-width: 1160px; margin: 20px auto; padding: 0 18px 40px; display: grid; gap: 16px; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+    .kpi-val { font-size: 24px; font-weight: 700; margin-top: 4px; }
+    .bar { height: 9px; background: var(--panel2); border-radius: 999px; overflow: hidden; margin-top: 8px; }
+    .fill { height: 100%; background: linear-gradient(90deg, var(--red), var(--gold)); width: 0%; }
+    .grid2 { display: grid; grid-template-columns: 350px 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .months { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 10px; margin-top: 10px; }
+    .m-box { background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 9px; }
+    .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; margin-top: 6px; }
+    .d { aspect-ratio: 1; border-radius: 3px; background: #372b24; }
+    .d.l1 { background: #7f1d1d; }
+    .d.l2 { background: #b91c1c; }
+    .d.l3 { background: #d97706; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 9px 7px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+    th { color: var(--muted); font-size: 12px; }
+    .act { display: flex; gap: 5px; }
+    .act button { width: auto; padding: 5px 8px; font-size: 12px; }
+    .pills { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    .pill { background: var(--panel2); border: 1px solid var(--border); padding: 5px 10px; border-radius: 999px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div id="loginScreen" class="wrap">
+    <form id="loginForm" class="card login-card">
+      <h2 style="margin:0 0 6px;">Quiapo Serve Monitor</h2>
+      <div class="muted">Free Cloud Login (Supabase Auth)</div>
+      <label for="userInput">Username o Email</label>
+      <input id="userInput" required placeholder="hal. devotee o devotee@quiapo.local" />
+      <label for="passInput">Password</label>
+      <input id="passInput" type="password" required placeholder="••••••••" />
+      <button type="submit" style="margin-top:14px;">Login</button>
+      <div id="loginErr" class="err"></div>
+      <div class="muted" style="margin-top:8px;">
+        Kapag username lang (walang <code>@</code>), awtomatikong <code>@quiapo.local</code> ang ginagamit.
+      </div>
+    </form>
+  </div>
+
+  <div id="appScreen" class="hidden">
+    <header>
+      <div>
+        <strong>Quiapo Serve Monitor</strong>
+        <span id="userBadge" class="muted" style="margin-left:8px;"></span>
+      </div>
+      <div class="h-actions">
+        <select id="rangeMode">
+          <option value="365">Last 365 Days (Rolling 1 Yr)</option>
+          <option value="year">Calendar Year</option>
+        </select>
+        <select id="yearPick" class="hidden"></select>
+        <button id="csvBtn" class="sec" type="button">Export CSV</button>
+        <button id="jsonBtn" class="sec" type="button">Backup JSON</button>
+        <button id="logoutBtn" type="button">Logout</button>
+      </div>
+    </header>
+
+    <main class="main">
+      <section class="kpis">
+        <div class="card"><div class="muted">Total Serves</div><div id="kCount" class="kpi-val">0</div></div>
+        <div class="card"><div class="muted">Rendered Hours</div><div id="kHours" class="kpi-val">0.0h</div></div>
+        <div class="card"><div class="muted">Best Streak</div><div id="kStreak" class="kpi-val">0d</div></div>
+        <div class="card"><div class="muted">Days Since Last Serve</div><div id="kGap" class="kpi-val">-</div></div>
+        <div class="card">
+          <div class="muted">1-Year Goal (120h)</div>
+          <div id="kGoal" class="kpi-val">0%</div>
+          <div class="bar"><div id="kFill" class="fill"></div></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <strong>Event Breakdown</strong>
+        <div id="eventPills" class="pills"></div>
+      </section>
+
+      <section class="card">
+        <strong>1-Year Heatmap</strong>
+        <div id="heatmap" class="months"></div>
+      </section>
+
+      <section class="grid2">
+        <form id="logForm" class="card">
+          <h3 id="formHeading" style="margin:0 0 8px;">Bagong Serve Log</h3>
+          <input type="hidden" id="editId" />
+          <label for="serveDate">Date</label>
+          <input id="serveDate" type="date" required />
+          <div class="row2">
+            <div><label for="startTime">Start Time</label><input id="startTime" type="time" required /></div>
+            <div><label for="endTime">End Time</label><input id="endTime" type="time" required /></div>
+          </div>
+          <label for="eventName">Event / Celebration</label>
+          <select id="eventName">
+            <option>Sunday Mass</option>
+            <option>First Friday / Quiapo Day</option>
+            <option>Fiesta ng Nazareno</option>
+            <option>Traslacion / Procession</option>
+            <option>Daily / Weekday Mass</option>
+            <option>Holy Week / Liturgical</option>
+            <option>Other Celebration</option>
+          </select>
+          <label for="stationRole">Station / Role</label>
+          <input id="stationRole" placeholder="hal. Sanctuary, Altar, Assist" />
+          <label for="notes">Notes</label>
+          <textarea id="notes" rows="2"></textarea>
+          <div id="durLabel" class="muted" style="margin-top:8px;">Duration: 0.00 hrs</div>
+          <div class="row2" style="margin-top:12px;">
+            <button type="submit">Save</button>
+            <button id="cancelBtn" class="sec hidden" type="button">Cancel</button>
+          </div>
+          <div id="formErr" class="err"></div>
+        </form>
+
+        <div class="card">
+          <div class="row2" style="margin-bottom:10px;">
+            <input id="qInput" placeholder="Search event, role, notes..." />
+            <select id="evFilter">
+              <option value="ALL">All Events</option>
+              <option>Sunday Mass</option>
+              <option>First Friday / Quiapo Day</option>
+              <option>Fiesta ng Nazareno</option>
+              <option>Traslacion / Procession</option>
+              <option>Daily / Weekday Mass</option>
+              <option>Holy Week / Liturgical</option>
+              <option>Other Celebration</option>
+            </select>
+          </div>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead><tr><th>Date</th><th>Time</th><th>Event</th><th>Hrs</th><th></th></tr></thead>
+              <tbody id="tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    // PALITAN ITO NG KEYS MULA SA SUPABASE (Project Settings -> API)
+    const SUPABASE_URL = ollbpaegkgjylrkwwqtt;
+    const SUPABASE_ANON_KEY = "YOUR_ANON_KEY";
+    eu-west-1;
+
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    let logs = [];
+    let currentUser = null;
+    const $ = (id) => document.getElementById(id);
+
+    const normalizeLogin = (u) => u.includes("@") ? u.trim() : `${u.trim().toLowerCase()}@quiapo.local`;
+    const escapeHtml = (s) => String(s || "").replace(/[&<>"']/g, (m) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+
+    const hoursOf = (l) => {
+      const s = new Date(`${l.serve_date}T${l.start_time}`);
+      let e = new Date(`${l.serve_date}T${l.end_time}`);
+      if (e <= s) e = new Date(e.getTime() + 86400000);
+      return Math.max(0, (e - s) / 3600000);
+    };
+
+    function updateDur() {
+      const d = $("serveDate").value;
+      const s = $("startTime").value;
+      const e = $("endTime").value;
+      const h = (d && s && e) ? hoursOf({ serve_date: d, start_time: s, end_time: e }) : 0;
+      $("durLabel").textContent = `Duration: ${h.toFixed(2)} hrs`;
+    }
+
+    function scopedLogs() {
+      if ($("rangeMode").value === "365") {
+        const cutoff = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10);
+        return logs.filter((l) => l.serve_date >= cutoff);
+      }
+      const y = $("yearPick").value;
+      return logs.filter((l) => l.serve_date.startsWith(y));
+    }
+
+    function calcStreak(datesSet) {
+      const sorted = [...datesSet].sort();
+      let best = 0;
+      let run = 0;
+      let prev = null;
+      for (const d of sorted) {
+        const t = new Date(`${d}T00:00:00`).getTime();
+        run = (prev !== null && (t - prev) === 86400000) ? run + 1 : 1;
+        if (run > best) best = run;
+        prev = t;
+      }
+      return best;
+    }
+
+    function render() {
+      const list = scopedLogs();
+      const totalHrs = list.reduce((a, b) => a + hoursOf(b), 0);
+      const daySet = new Set(list.map((l) => l.serve_date));
+      const latest = logs[0]?.serve_date;
+      const gap = latest ? Math.max(0, Math.round((Date.now() - new Date(`${latest}T00:00:00`)) / 86400000)) : null;
+      const pct = Math.min(100, (totalHrs / GOAL_HOURS) * 100);
+
+      $("kCount").textContent = list.length;
+      $("kHours").textContent = `${totalHrs.toFixed(1)}h`;
+      $("kStreak").textContent = `${calcStreak(daySet)}d`;
+      $("kGap").textContent = gap === null ? "-" : `${gap}d`;
+      $("kGoal").textContent = `${pct.toFixed(0)}%`;
+      $("kFill").style.width = `${pct}%`;
+
+      const byEv = {};
+      list.forEach((l) => { byEv[l.event_name] = (byEv[l.event_name] || 0) + hoursOf(l); });
+      $("eventPills").innerHTML = Object.keys(byEv).length
+        ? Object.entries(byEv)
+            .sort((a, b) => b[1] - a[1])
+            .map(([k, v]) => `<span class="pill">${escapeHtml(k)}: <strong>${v.toFixed(1)}h</strong></span>`)
+            .join("")
+        : `<span class="muted">Wala pang serve logs sa napiling period.</span>`;
+
+      const year = $("rangeMode").value === "year" ? Number($("yearPick").value) : new Date().getFullYear();
+      const byDay = {};
+      logs.forEach((l) => { byDay[l.serve_date] = (byDay[l.serve_date] || 0) + hoursOf(l); });
+      const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+      $("heatmap").innerHTML = months.map((m, idx) => {
+        const dim = new Date(year, idx + 1, 0).getDate();
+        let cells = "";
+        for (let d = 1; d <= dim; d++) {
+          const iso = `${year}-${String(idx + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+          const h = byDay[iso] || 0;
+          const cls = h === 0 ? "" : h < 2 ? "l1" : h < 4 ? "l2" : "l3";
+          cells += `<div class="d ${cls}" title="${iso}: ${h.toFixed(1)}h"></div>`;
+        }
+        return `<div class="m-box"><div class="muted"><strong>${m} ${year}</strong></div><div class="days">${cells}</div></div>`;
+      }).join("");
+
+      const q = $("qInput").value.trim().toLowerCase();
+      const ev = $("evFilter").value;
+      const rows = list.filter((l) =>
+        (ev === "ALL" || l.event_name === ev) &&
+        (!q || `${l.event_name} ${l.station_role} ${l.notes}`.toLowerCase().includes(q))
+      );
+
+      $("tbody").innerHTML = rows.length ? rows.map((l) => `
+        <tr>
+          <td>${escapeHtml(l.serve_date)}</td>
+          <td>${escapeHtml(l.start_time.slice(0, 5))}&ndash;${escapeHtml(l.end_time.slice(0, 5))}</td>
+          <td>
+            <strong>${escapeHtml(l.event_name)}</strong>
+            <div class="muted">${escapeHtml(l.station_role || "")}${l.notes ? " &bull; " + escapeHtml(l.notes) : ""}</div>
+          </td>
+          <td>${hoursOf(l).toFixed(2)}</td>
+          <td class="act">
+            <button class="sec" type="button" onclick="startEdit('${l.id}')">Edit</button>
+            <button type="button" onclick="delLog('${l.id}')">Del</button>
+          </td>
+        </tr>
+      `).join("") : `<tr><td colspan="5" class="muted">Walang tugmang record.</td></tr>`;
+    }
+
+    async function fetchLogs() {
+      const { data, error } = await sb
+        .from("serve_logs")
+        .select("*")
+        .order("serve_date", { ascending: false })
+        .order("start_time", { ascending: false });
+      if (error) { alert(error.message); return; }
+      logs = data || [];
+      const years = [...new Set([String(new Date().getFullYear()), ...logs.map((l) => l.serve_date.slice(0, 4))])].sort().reverse();
+      $("yearPick").innerHTML = years.map((y) => `<option value="${y}">${y}</option>`).join("");
+      render();
+    }
+
+    window.startEdit = (id) => {
+      const l = logs.find((x) => x.id === id);
+      if (!l) return;
+      $("editId").value = l.id;
+      $("serveDate").value = l.serve_date;
+      $("startTime").value = l.start_time.slice(0, 5);
+      $("endTime").value = l.end_time.slice(0, 5);
+      $("eventName").value = l.event_name;
+      $("stationRole").value = l.station_role || "";
+      $("notes").value = l.notes || "";
+      $("formHeading").textContent = "I-edit ang Log";
+      $("cancelBtn").classList.remove("hidden");
+      updateDur();
+    };
+
+    window.delLog = async (id) => {
+      if (!confirm("I-delete ang log?")) return;
+      const { error } = await sb.from("serve_logs").delete().eq("id", id);
+      if (error) return alert(error.message);
+      await fetchLogs();
+    };
+
+    $("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("loginErr").textContent = "";
+      const { error } = await sb.auth.signInWithPassword({
+        email: normalizeLogin($("userInput").value),
+        password: $("passInput").value
+      });
+      if (error) $("loginErr").textContent = error.message;
+    });
+
+    $("logoutBtn").addEventListener("click", () => sb.auth.signOut());
+
+    $("logForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = {
+        user_id: currentUser.id,
+        serve_date: $("serveDate").value,
+        start_time: $("startTime").value,
+        end_time: $("endTime").value,
+        event_name: $("eventName").value,
+        station_role: $("stationRole").value.trim(),
+        notes: $("notes").value.trim()
+      };
+      const id = $("editId").value;
+      const res = id
+        ? await sb.from("serve_logs").update(payload).eq("id", id)
+        : await sb.from("serve_logs").insert(payload);
+      if (res.error) { $("formErr").textContent = res.error.message; return; }
+      $("editId").value = "";
+      $("formHeading").textContent = "Bagong Serve Log";
+      $("cancelBtn").classList.add("hidden");
+      $("stationRole").value = "";
+      $("notes").value = "";
+      $("formErr").textContent = "";
+      await fetchLogs();
+    });
+
+    $("cancelBtn").addEventListener("click", () => {
+      $("editId").value = "";
+      $("formHeading").textContent = "Bagong Serve Log";
+      $("cancelBtn").classList.add("hidden");
+    });
+
+    $("rangeMode").addEventListener("change", () => {
+      $("yearPick").classList.toggle("hidden", $("rangeMode").value !== "year");
+      render();
+    });
+    ["yearPick", "qInput", "evFilter"].forEach((id) => $(id).addEventListener("input", render));
+    ["serveDate", "startTime", "endTime"].forEach((id) => $(id).addEventListener("input", updateDur));
+
+    $("csvBtn").addEventListener("click", () => {
+      const hdr = ["Date", "Start", "End", "Event", "Hours", "Role", "Notes"];
+      const csv = [hdr, ...logs.map((l) => [l.serve_date, l.start_time, l.end_time, l.event_name, hoursOf(l).toFixed(2), l.station_role, l.notes])]
+        .map((r) => r.map((v) => `"${String(v || "").replace(/"/g, '""')}"`).join(",")).join("\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+      a.download = "quiapo-serve.csv";
+      a.click();
+    });
+
+    $("jsonBtn").addEventListener("click", () => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(logs, null, 2)], { type: "application/json" }));
+      a.download = "quiapo-serve-backup.json";
+      a.click();
+    });
+
+    sb.auth.onAuthStateChange(async (_ev, session) => {
+      currentUser = session?.user || null;
+      $("loginScreen").classList.toggle("hidden", !!currentUser);
+      $("appScreen").classList.toggle("hidden", !currentUser);
+      if (currentUser) {
+        $("userBadge").textContent = currentUser.email;
+        $("serveDate").value = new Date().toISOString().slice(0, 10);
+        updateDur();
+        await fetchLogs();
+      }
+    });
+  </script>
+</body>
+</html>
